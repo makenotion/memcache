@@ -254,6 +254,15 @@ The client will emit the event `dangle-wait` with the following data:
 
 > Generally it's better to just destroy the socket instead of leaving it dangling.
 
+#### Connect results
+
+The client emits `connect-result` once for every new connection attempt, whether it connects,
+fails or times out. A command that reuses an established connection emits nothing, so a listener
+sees connect outcomes rather than command outcomes.
+
+-   Connected: `{ type: "connected" }`
+-   Failed or timed out: `{ type: "error", err }`, where `err.connecting` is `true`
+
 #### Multiple redundant servers support
 
 If you have multiple redundant servers, you can pass them to the client with the `server` option:

@@ -32,6 +32,11 @@ type QueueError = Error & { cmdTokens?: string[] };
 
 type ConnectingPromise = Promise<unknown | void>;
 
+/** Emitted on the client as "connect-result" once per new connection attempt. */
+export type ConnectResultResponse =
+  | { type: "connected" }
+  | { type: "error"; err: ConnectionError };
+
 export type DangleWaitResponse = {
   type: string;
   socket?: Socket;
@@ -138,6 +143,11 @@ export class MemcacheConnection extends MemcacheParser {
             keepDangleSocket: this.client.options.keepDangleSocket,
           });
 
+          const err: ConnectionError = new Error("connect timeout");
+          err.connecting = true;
+          // _shutdown drops this.client, so emit first.
+          this._emitConnectResult({ type: "error", err });
+
           if (this.client?.options.keepDangleSocket) {
             this.waitDangleSocket(socket);
             this._shutdown("connect timeout", true);
@@ -145,8 +155,6 @@ export class MemcacheConnection extends MemcacheParser {
             this._shutdown("connect timeout");
           }
 
-          const err: ConnectionError = new Error("connect timeout");
-          err.connecting = true;
           reject(err);
         }, this.client?.options.connectTimeout);
       };
@@ -154,11 +162,12 @@ export class MemcacheConnection extends MemcacheParser {
       const connTimeout = selfTimeout();
 
       socket.once("error", (err: ConnectionError) => {
+        err.connecting = true;
+        this._emitConnectResult({ type: "error", err });
         this._shutdown("connect failed");
         if (connTimeout) {
           clearTimeout(connTimeout);
         }
-        err.connecting = true;
         reject(err);
       });
 
@@ -171,6 +180,7 @@ export class MemcacheConnection extends MemcacheParser {
         if (connTimeout) {
           clearTimeout(connTimeout);
         }
+        this._emitConnectResult({ type: "connected" });
         resolve(this);
       });
 
@@ -178,6 +188,10 @@ export class MemcacheConnection extends MemcacheParser {
     });
 
     return this._connectPromise as Promise<MemcacheConnection>;
+  }
+
+  private _emitConnectResult(result: ConnectResultResponse): void {
+    this.client?.emit("connect-result", result);
   }
 
   isReady(): boolean {
