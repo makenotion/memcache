@@ -1,4 +1,6 @@
+import Net from "net";
 import { MemcacheConnection, MemcacheClient, MemcacheNode } from "../..";
+import type { ConnectResultResponse } from "../..";
 
 describe.only("MemcacheConnection", function () {
   it("waitReady should resolve connect Promise status is CONNECTING", () => {
@@ -117,5 +119,59 @@ describe.only("MemcacheConnection", function () {
       } as unknown as MemcacheNode
     );
     x._shutdown("test");
+  });
+
+  describe("connect-result event", () => {
+    function collectResults(client: MemcacheClient): ConnectResultResponse[] {
+      const results: ConnectResultResponse[] = [];
+      client.on("connect-result", (result: ConnectResultResponse) => results.push(result));
+      return results;
+    }
+
+    async function listen(): Promise<{ server: Net.Server; port: number }> {
+      const server = Net.createServer();
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      return { server, port: (server.address() as Net.AddressInfo).port };
+    }
+
+    it("emits ok once for a connection that is established", async () => {
+      const { server, port } = await listen();
+      const client = new MemcacheClient({ server: { server: `127.0.0.1:${port}`, maxConnections: 1 } });
+      const results = collectResults(client);
+      try {
+        await new MemcacheConnection(client).connect(`127.0.0.1:${port}`);
+        expect(results).toEqual([{ type: "connected" }]);
+      } finally {
+        client.shutdown();
+        server.close();
+      }
+    });
+
+    it("emits a connecting error for a connection that is refused", async () => {
+      const { server, port } = await listen();
+      await new Promise((resolve) => server.close(resolve));
+      const client = new MemcacheClient({ server: { server: `127.0.0.1:${port}`, maxConnections: 1 } });
+      const results = collectResults(client);
+
+      await expect(new MemcacheConnection(client).connect(`127.0.0.1:${port}`)).rejects.toThrow();
+
+      expect(results).toHaveLength(1);
+      const [result] = results;
+      expect(result?.type).toBe("error");
+      expect(result?.type === "error" && result.err.connecting).toBe(true);
+    });
+
+    it("emits a connecting error when the connect times out", async () => {
+      const client = new MemcacheClient({
+        server: { server: "10.255.255.1:11211", maxConnections: 1 },
+        connectTimeout: 50,
+      });
+      const results = collectResults(client);
+
+      await expect(new MemcacheConnection(client).connect("10.255.255.1:11211")).rejects.toThrow();
+
+      expect(results).toHaveLength(1);
+      expect(results[0]?.type).toBe("error");
+    });
   });
 });

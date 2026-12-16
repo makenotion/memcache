@@ -1,5 +1,12 @@
 # Change Log. 
 
+## (2026-12-15)
+
+### Features
+
+* **memcache-client:**
+   * emit a `connect-result` event once per new connection attempt (connected, failed or timed out)
+
 ## (2023-10-20)
 
 ### Features
